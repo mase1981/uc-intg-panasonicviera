@@ -5,6 +5,7 @@ Panasonic Viera TV Remote entity.
 :license: MPL-2.0, see LICENSE for more details.
 """
 
+import asyncio
 import logging
 from typing import Any
 from ucapi import StatusCodes
@@ -148,6 +149,8 @@ VIERA_KEYS = {
 # Prefix for dynamically discovered app commands
 APP_CMD_PREFIX = "APP_"
 
+POWER_COMMANDS = ["POWER_ON", "POWER_OFF"]
+
 
 class PanasonicVieraRemote(Remote):
 
@@ -162,7 +165,7 @@ class PanasonicVieraRemote(Remote):
         entity_id = f"remote.{device_config.identifier}"
         entity_name = f"{device_config.name} Remote"
 
-        features = [Features.SEND_CMD]
+        features = [Features.ON_OFF, Features.TOGGLE, Features.SEND_CMD]
         attributes = {Attributes.STATE: "UNKNOWN"}
 
         super().__init__(
@@ -300,7 +303,7 @@ class PanasonicVieraRemote(Remote):
     def _update_options(self) -> None:
         """Update the remote options with current commands and UI."""
         # Build simple commands list: all VIERA_KEYS + discovered app commands
-        simple_commands = list(VIERA_KEYS.keys())
+        simple_commands = list(VIERA_KEYS.keys()) + POWER_COMMANDS
 
         # Add discovered app commands
         self._app_commands.clear()
@@ -348,11 +351,35 @@ class PanasonicVieraRemote(Remote):
         _LOG.info("[%s] Command: %s %s", self.id, cmd_id, params or "")
 
         try:
+            if cmd_id == Commands.ON:
+                return await self._execute_command("POWER_ON")
+
+            if cmd_id == Commands.OFF:
+                return await self._execute_command("POWER_OFF")
+
+            if cmd_id == Commands.TOGGLE:
+                return await self._execute_command(
+                    "POWER_OFF" if self._device.power else "POWER_ON"
+                )
+
             if cmd_id == Commands.SEND_CMD:
                 if params and "command" in params:
                     key_name = params["command"]
                     return await self._execute_command(key_name)
                 return StatusCodes.BAD_REQUEST
+
+            if cmd_id == Commands.SEND_CMD_SEQUENCE:
+                sequence = (params or {}).get("sequence", [])
+                if isinstance(sequence, str):
+                    sequence = sequence.split(",")
+                delay = int((params or {}).get("delay", 0) or 0) / 1000
+                for index, key_name in enumerate(sequence):
+                    status = await self._execute_command(str(key_name).strip())
+                    if status != StatusCodes.OK:
+                        return status
+                    if delay and index < len(sequence) - 1:
+                        await asyncio.sleep(delay)
+                return StatusCodes.OK
 
             return await self._execute_command(cmd_id)
 
@@ -362,6 +389,14 @@ class PanasonicVieraRemote(Remote):
 
     async def _execute_command(self, cmd_id: str) -> StatusCodes:
         """Execute a command by ID (either a key or an app)."""
+        if cmd_id == "POWER_ON":
+            success = await self._device.turn_on()
+            return StatusCodes.OK if success else StatusCodes.SERVER_ERROR
+
+        if cmd_id == "POWER_OFF":
+            success = await self._device.turn_off()
+            return StatusCodes.OK if success else StatusCodes.SERVER_ERROR
+
         # Check if it's a standard Viera key command
         if cmd_id in VIERA_KEYS:
             key_code = VIERA_KEYS[cmd_id]

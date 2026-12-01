@@ -15,7 +15,7 @@ from ucapi.media_player import (
     Features,
     MediaPlayer,
     States,
-    MediaType,
+    MediaContentType,
     Options,
 )
 from intg_panasonicviera.config import PanasonicVieraConfig
@@ -227,7 +227,7 @@ class PanasonicVieraMediaPlayer(MediaPlayer):
                     media_type = params["media_type"]
                     media_id = params["media_id"]
 
-                    if media_type == MediaType.URL or media_id.startswith("http"):
+                    if media_type == MediaContentType.URL or media_id.startswith("http"):
                         success = await self._device.play_media(media_id)
                         return StatusCodes.OK if success else StatusCodes.SERVER_ERROR
 

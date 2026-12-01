@@ -31,6 +31,7 @@ class PanasonicVieraDevice(PollingDevice):
         self._source_list: list[str] = []
         self._apps_list: list[Any] = []
         self._apps_update_callback = None
+        self._connect_lock = asyncio.Lock()
 
     @property
     def identifier(self) -> str:
@@ -86,6 +87,14 @@ class PanasonicVieraDevice(PollingDevice):
                 self._device_config.port,
             )
 
+    async def connect(self) -> bool:
+        async with self._connect_lock:
+            return await super().connect()
+
+    async def disconnect(self) -> None:
+        async with self._connect_lock:
+            await super().disconnect()
+
     async def establish_connection(self) -> Any:
         _LOG.debug("[%s] Establishing connection", self.log_id)
         try:
@@ -104,16 +113,12 @@ class PanasonicVieraDevice(PollingDevice):
             return self._remote
 
         except Exception as err:
-            _LOG.error("[%s] Connection failed: %s", self.log_id, err)
+            _LOG.info("[%s] TV unreachable, reporting OFF: %s", self.log_id, err)
             self._power_state = False
             self._emit_update()
-            raise
+            return self._remote
 
     async def poll_device(self) -> None:
-        if not self._remote:
-            _LOG.debug("[%s] No remote connection, skipping poll", self.log_id)
-            return
-
         try:
             remote = await self._create_remote_control()
 
@@ -157,6 +162,7 @@ class PanasonicVieraDevice(PollingDevice):
     def _emit_update(self) -> None:
         media_player_id = f"media_player.{self.identifier}"
         state_value = "ON" if self._power_state else "OFF"
+        self._state = state_value
 
         media_player_attrs = {
             MediaAttributes.STATE: state_value,
